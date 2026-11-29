@@ -1890,4 +1890,5 @@ dependencies = [
  "sqlx",
  "tokio",
  "toml",
+ "url",
 ]

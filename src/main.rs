@@ -12,8 +12,8 @@ use crate::error::{CliError, Result as CliResult};
 use notify::Watcher;
 use std::{env, fs, path::Path};
 
-const SCHEMA_TEMPLATE: &str = r#"// RustORM Schema
-// Documentation: https://github.com/Fakhir-Israr-200219/RustORM
+const SCHEMA_TEMPLATE: &str = r#"// Zyvor Schema
+// Documentation: https://github.com/Fakhir-Israr-200219/zyvor
 
 model User {
     id    Int    @id @default(autoincrement())
@@ -40,7 +40,7 @@ fn run() -> CliResult<()> {
                 return Ok(());
             }
             "--version" | "-V" => {
-                println!("RustORM-CLI {}", env!("CARGO_PKG_VERSION"));
+                println!("Zyvor-CLI {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             _ => {}
@@ -66,66 +66,66 @@ fn run() -> CliResult<()> {
             )
         }
         Some("init") => {
-            let rustorm_dir = Path::new(".rustorm");
+            let zyvor_dir = Path::new(".zyvor");
 
-            if rustorm_dir.exists() {
-                println!(".rustorm/ already exists. Skipping init.");
+            if zyvor_dir.exists() {
+                println!(".zyvor/ already exists. Skipping init.");
                 return Ok(());
             }
 
-            fs::create_dir_all(rustorm_dir.join("generated"))
-                .map_err(|e| format!("Failed to create .rustorm/generated/: {e}"))?;
-            fs::create_dir_all(rustorm_dir.join("migrations"))
-                .map_err(|e| format!("Failed to create .rustorm/migrations/: {e}"))?;
+            fs::create_dir_all(zyvor_dir.join("generated"))
+                .map_err(|e| format!("Failed to create .zyvor/generated/: {e}"))?;
+            fs::create_dir_all(zyvor_dir.join("migrations"))
+                .map_err(|e| format!("Failed to create .zyvor/migrations/: {e}"))?;
 
-            fs::write(rustorm_dir.join("schema.rustorm"), SCHEMA_TEMPLATE)
-                .map_err(|e| format!("Failed to write schema.rustorm: {e}"))?;
+            fs::write(zyvor_dir.join("schema.zyvor"), SCHEMA_TEMPLATE)
+                .map_err(|e| format!("Failed to write schema.zyvor: {e}"))?;
 
             // Write .env
             let env_content = "# Database connection string\n\
                                # ⚠️ Do NOT commit this file to git!\n\
-                               DATABASE_URL=postgres://postgres:admin@localhost/rustorm_gen\n";
-            fs::write(rustorm_dir.join(".env"), env_content)
+                               DATABASE_URL=postgres://postgres:admin@localhost/zyvor_gen\n";
+            fs::write(zyvor_dir.join(".env"), env_content)
                 .map_err(|e| format!("Failed to write .env: {e}"))?;
 
             // Write config.toml
             let config_content = "[database]\n\
-                                  url = \"postgres://postgres:admin@localhost/rustorm_gen\"\n";
-            fs::write(rustorm_dir.join("config.toml"), config_content)
+                                  url = \"postgres://postgres:admin@localhost/zyvor_gen\"\n";
+            fs::write(zyvor_dir.join("config.toml"), config_content)
                 .map_err(|e| format!("Failed to write config.toml: {e}"))?;
 
             // Write .gitignore
             let gitignore_content = ".env\n";
-            fs::write(rustorm_dir.join(".gitignore"), gitignore_content)
+            fs::write(zyvor_dir.join(".gitignore"), gitignore_content)
                 .map_err(|e| format!("Failed to write .gitignore: {e}"))?;
 
-            println!("✅ Initialized RustORM project");
+            println!("✅ Initialized zyvor project");
             println!();
-            println!("  📁 .rustorm/schema.rustorm   ← Edit your schema here");
-            println!("  📁 .rustorm/generated/       ← Entities will be generated here");
-            println!("  📁 .rustorm/migrations/      ← Migration SQL will be generated here");
-            println!("  📁 .rustorm/.env             ← Database URL (edit this)");
-            println!("  📁 .rustorm/config.toml      ← Advanced config");
-            println!("  📁 .rustorm/.gitignore       ← Protects .env from git");
+            println!("  📁 .zyvor/schema.zyvor   ← Edit your schema here");
+            println!("  📁 .zyvor/generated/       ← Entities will be generated here");
+            println!("  📁 .zyvor/migrations/      ← Migration SQL will be generated here");
+            println!("  📁 .zyvor/.env             ← Database URL (edit this)");
+            println!("  📁 .zyvor/config.toml      ← Advanced config");
+            println!("  📁 .zyvor/.gitignore       ← Protects .env from git");
             println!();
             println!("Next steps:");
-            println!("  1. Edit .rustorm/schema.rustorm");
-            println!("  2. Run: rustorm dev");
+            println!("  1. Edit .zyvor/schema.zyvor");
+            println!("  2. Run: zyvor dev");
             return Ok(());
         }
         Some("dev") => {
-            let schema_path = Path::new(".rustorm/schema.rustorm");
-            let entities_output = Path::new(".rustorm/generated");
-            let migrations_dir = Path::new(".rustorm/migrations");
-            let snapshot_path = Path::new(".rustorm/migrations/snapshot.json");
+            let schema_path = Path::new(".zyvor/schema.zyvor");
+            let entities_output = Path::new(".zyvor/generated");
+            let migrations_dir = Path::new(".zyvor/migrations");
+            let snapshot_path = Path::new(".zyvor/migrations/snapshot.json");
 
             if !schema_path.exists() {
                 return Err(CliError::ConfigError(
-                    "No .rustorm/schema.rustorm found. Run 'rustorm init' first.".into(),
+                    "No .zyvor/schema.zyvor found. Run 'zyvor init' first.".into(),
                 ));
             }
 
-            println!("👀 Watching .rustorm/schema.rustorm for changes...");
+            println!("👀 Watching .zyvor/schema.zyvor for changes...");
             println!("   Press Ctrl+C to stop\n");
 
             // Initial generation
@@ -196,27 +196,31 @@ fn run() -> CliResult<()> {
                     .get(1)
                     .map(|s| s.as_str())
                     .filter(|s| !s.starts_with('-'))
-                    .unwrap_or(".rustorm/schema.rustorm");
+                    .unwrap_or(".zyvor/schema.zyvor");
 
                 let migrations_dir = Path::new(schema_path)
                     .parent()
                     .map(|p| p.join("migrations"))
-                    .unwrap_or_else(|| Path::new(".rustorm/migrations").to_path_buf());
+                    .unwrap_or_else(|| Path::new(".zyvor/migrations").to_path_buf());
 
                 println!("🚀 Applying migrations to database...");
                 println!("   Database: {}", mask_database_url(db_url));
 
                 let rt = tokio::runtime::Runtime::new()
                     .map_err(|e| format!("Failed to create async runtime: {e}"))?;
-
+                // ✅ Naya — pehle DB ensure karo, phir connect
                 rt.block_on(async {
+                    // Auto-create database if not exists
+                    ensure_database_exists(db_url).await
+                        .map_err(|e| CliError::ConnectionError(e))?;
+
                     let pool = sqlx::PgPool::connect(db_url)
                         .await
                         .map_err(|e| CliError::ConnectionError(format!("Failed to connect to database: {e}")))?;
 
                     // Ensure tracking table exists
                     sqlx::raw_sql(
-                        "CREATE TABLE IF NOT EXISTS _rustorm_migrations (\n\
+                        "CREATE TABLE IF NOT EXISTS _zyvor_migrations (\n\
                              id SERIAL PRIMARY KEY,\n\
                              name TEXT NOT NULL UNIQUE,\n\
                              checksum TEXT NOT NULL,\n\
@@ -245,7 +249,7 @@ fn run() -> CliResult<()> {
 
                     if migration_files.is_empty() {
                         return Err(CliError::MigrationError(
-                            "No migration files found in .rustorm/migrations/. Run 'rustorm dev' first.".into(),
+                            "No migration files found in .zyvor/migrations/. Run 'zyvor dev' first.".into(),
                         ));
                     }
 
@@ -272,7 +276,7 @@ fn run() -> CliResult<()> {
 
                         // Check if already applied
                         let existing: Option<(String,)> = sqlx::query_as(
-                            "SELECT checksum FROM _rustorm_migrations WHERE name = $1"
+                            "SELECT checksum FROM _zyvor_migrations WHERE name = $1"
                         )
                         .bind(migration_name)
                         .fetch_optional(&pool)
@@ -300,7 +304,7 @@ fn run() -> CliResult<()> {
 
                         // Record in tracking table
                         sqlx::query(
-                            "INSERT INTO _rustorm_migrations (name, checksum) VALUES ($1, $2)"
+                            "INSERT INTO _zyvor_migrations (name, checksum) VALUES ($1, $2)"
                         )
                         .bind(migration_name)
                         .bind(&checksum)
@@ -336,7 +340,7 @@ fn run() -> CliResult<()> {
                 .get(1)
                 .map(|s| s.as_str())
                 .filter(|s| !s.starts_with('-'))
-                .unwrap_or(".rustorm/schema.rustorm");
+                .unwrap_or(".zyvor/schema.zyvor");
 
             let output_path = args
                 .get(2)
@@ -377,7 +381,7 @@ fn run() -> CliResult<()> {
         Some(other) if Path::new(other).is_file() && args.len() == 1 => ("generate", other, None),
         Some(other) => {
             return Err(CliError::ConfigError(format!(
-                "Unknown command '{other}'. Run 'rustorm --help' for usage."
+                "Unknown command '{other}'. Run 'zyvor --help' for usage."
             )));
         }
         None => ("generate", "rust.schema", None),
@@ -405,9 +409,9 @@ fn run() -> CliResult<()> {
         }
         "generate" => {
             let output_path = "generated/entities.rs";
-            let rustorm_dir = Path::new(".rustorm");
-            let entities_output = rustorm_dir.join("generated");
-            generator::write_modular_entities(&schema, &entities_output)
+            let zyvor_dir = Path::new(".zyvor");
+            let entities_output = zyvor_dir.join("generated");
+            generator::write_modular_entities(&schema, entities_output)
                 .map_err(|e| format!("Failed to write generated entities: {e}"))?;
 
             println!("Schema is valid: {schema_path}");
@@ -462,10 +466,10 @@ fn run_generation(
     fs::create_dir_all(entities_output)
         .map_err(|e| format!("Failed to create generated dir: {e}"))?;
 
-    generator::write_modular_entities(&schema, &entities_output)
+    generator::write_modular_entities(&schema, entities_output)
         .map_err(|e| format!("Failed to generate entities: {e}"))?;
 
-    println!("  ✅ Generated: .rustorm/generated/ (modular)");
+    println!("  ✅ Generated: .zyvor/generated/ (modular)");
 
     // Generate migration
     fs::create_dir_all(migrations_dir)
@@ -477,7 +481,7 @@ fn run_generation(
     fs::write(&migration_file, &migration_sql)
         .map_err(|e| format!("Failed to write migration: {e}"))?;
 
-    println!("  ✅ Generated: .rustorm/migrations/0001_initial.sql");
+    println!("  ✅ Generated: .zyvor/migrations/0001_initial.sql");
 
     // Load old snapshot for diffing
     let old_snapshot: Option<Schema> = if snapshot_path.exists() {
@@ -541,6 +545,44 @@ fn mask_database_url(url: &str) -> String {
     url.to_string()
 }
 
+async fn ensure_database_exists(db_url: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(db_url).map_err(|e| format!("Invalid DATABASE_URL: {e}"))?;
+
+    let db_name = parsed.path().trim_start_matches('/');
+    if db_name.is_empty() {
+        return Err("DATABASE_URL missing database name".into());
+    }
+
+    // Connect to default 'postgres' database
+    let mut admin_url = parsed.clone();
+    admin_url.set_path("/postgres");
+
+    let pool = sqlx::PgPool::connect(admin_url.as_str())
+        .await
+        .map_err(|e| format!("Failed to connect to postgres DB: {e}"))?;
+
+    // Check if target database exists
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = $1)")
+            .bind(db_name)
+            .fetch_one(&pool)
+            .await
+            .map_err(|e| format!("Failed to check database: {e}"))?;
+
+    if !exists {
+        println!("📦 Creating database '{}'...", db_name);
+        let create_sql = format!("CREATE DATABASE \"{}\"", db_name.replace('"', "\"\""));
+        sqlx::raw_sql(&create_sql)
+            .execute(&pool)
+            .await
+            .map_err(|e| format!("Failed to create database '{}': {e}", db_name))?;
+        println!("✅ Database '{}' created!", db_name);
+    }
+
+    pool.close().await;
+    Ok(())
+}
+
 fn load_database_url() -> CliResult<String> {
     // Priority: env var > .env > config.toml
     if let Ok(url) = std::env::var("DATABASE_URL") {
@@ -548,7 +590,7 @@ fn load_database_url() -> CliResult<String> {
     }
 
     // Try loading .env file
-    let env_path = Path::new(".rustorm/.env");
+    let env_path = Path::new(".zyvor/.env");
     if env_path.exists() {
         let content =
             fs::read_to_string(env_path).map_err(|e| format!("Failed to read .env: {e}"))?;
@@ -566,7 +608,7 @@ fn load_database_url() -> CliResult<String> {
     }
 
     // Try config.toml
-    let config_path = Path::new(".rustorm/config.toml");
+    let config_path = Path::new(".zyvor/config.toml");
     if config_path.exists() {
         let content = fs::read_to_string(config_path)
             .map_err(|e| format!("Failed to read config.toml: {e}"))?;
@@ -584,8 +626,8 @@ fn load_database_url() -> CliResult<String> {
 
     Err(CliError::ConfigError(
         "No database URL found.\n\
-         Create .rustorm/.env with: DATABASE_URL=postgres://...\n\
-         Or create .rustorm/config.toml with: [database]\n  url = \"...\""
+         Create .zyvor/.env with: DATABASE_URL=postgres://...\n\
+         Or create .zyvor/config.toml with: [database]\n  url = \"...\""
             .into(),
     ))
 }
@@ -593,7 +635,7 @@ fn load_database_url() -> CliResult<String> {
 fn validate_argument_count(args: &[String], min: usize, max: usize, usage: &str) -> CliResult<()> {
     if args.len() < min || args.len() > max {
         return Err(CliError::ConfigError(format!(
-            "Invalid arguments. Usage: rustorm {}",
+            "Invalid arguments. Usage: zyvor {}",
             usage
         )));
     }
@@ -602,21 +644,21 @@ fn validate_argument_count(args: &[String], min: usize, max: usize, usage: &str)
 
 fn print_help() {
     println!(
-        "rustorm {}\n\
+        "zyvor {}\n\
          \n\
          Usage:\n\
-           rustorm [SCHEMA]\n\
-           rustorm validate [SCHEMA]\n\
-           rustorm generate [SCHEMA]\n\
-           rustorm migrate [SCHEMA] [OUTPUT]\n\
-           rustorm migrate --apply --database URL\n\
-           rustorm init\n\
-           rustorm dev\n\
-           rustorm --help\n\
-           rustorm --version\n\
+           zyvor [SCHEMA]\n\
+           zyvor validate [SCHEMA]\n\
+           zyvor generate [SCHEMA]\n\
+           zyvor migrate [SCHEMA] [OUTPUT]\n\
+           zyvor migrate --apply --database URL\n\
+           zyvor init\n\
+           zyvor dev\n\
+           zyvor --help\n\
+           zyvor --version\n\
          \n\
          Commands:\n\
-           init      Initialize a new RustORM project\n\
+           init      Initialize a new zyvor project\n\
            dev       Watch schema and auto-generate\n\
            validate  Validate a schema\n\
            generate  Generate Rust entities (default)\n\

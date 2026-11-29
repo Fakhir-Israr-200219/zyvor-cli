@@ -10,8 +10,8 @@ pub fn generate_migration(schema: &Schema) -> Result<String, String> {
     let mut sql = String::new();
 
     // Migration tracking table (always included)
-    sql.push_str("-- RustORM Migration Tracking\n");
-    sql.push_str("CREATE TABLE IF NOT EXISTS _rustorm_migrations (\n");
+    sql.push_str("-- Zyvor Migration Tracking\n");
+    sql.push_str("CREATE TABLE IF NOT EXISTS _Zyvor_migrations (\n");
     sql.push_str("    id SERIAL PRIMARY KEY,\n");
     sql.push_str("    name TEXT NOT NULL UNIQUE,\n");
     sql.push_str("    checksum TEXT NOT NULL,\n");

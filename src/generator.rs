@@ -23,7 +23,7 @@ fn validate_model_crud_support(model: &Model) -> Result<(), GenerateError> {
 }
 fn generate_update_data(model: &Model, output: &mut String) {
     output.push_str(&format!(
-        "impl rustorm::executor::UpdateData<{}> for {}Update {{\n",
+        "impl zyvor::executor::UpdateData<{}> for {}Update {{\n",
         model.name, model.name
     ));
 
@@ -45,7 +45,7 @@ fn generate_update_data(model: &Model, output: &mut String) {
     output.push_str("        columns\n");
     output.push_str("    }\n\n");
 
-    output.push_str("    fn values(&self) -> Vec<rustorm::value::BindValue> {\n");
+    output.push_str("    fn values(&self) -> Vec<zyvor::value::BindValue> {\n");
     output.push_str("        let mut values = Vec::new();\n");
 
     for field in update_data_fields(model) {
@@ -61,7 +61,7 @@ fn generate_update_data(model: &Model, output: &mut String) {
             generate_non_null_bind_value(field, "value", output);
             output.push_str("),\n");
             output.push_str(
-                "                None => values.push(rustorm::value::BindValue::Null),\n",
+                "                None => values.push(zyvor::value::BindValue::Null),\n",
             );
             output.push_str("            }\n");
         } else {
@@ -92,7 +92,7 @@ fn update_data_fields(model: &Model) -> Vec<&crate::ast::Field> {
 }
 fn generate_update_struct(model: &Model, output: &mut String) {
     output.push_str(&format!(
-        "#[derive(Debug, rustorm::serde::Serialize, rustorm::serde::Deserialize)]\npub struct {}Update {{\n",
+        "#[derive(Debug, zyvor::serde::Serialize, zyvor::serde::Deserialize)]\npub struct {}Update {{\n",
         model.name
     ));
 
@@ -154,7 +154,7 @@ fn generate_model_entity(
     // ✅ NEW: Per-file imports for modular generation
     output.push_str("use std::sync::Arc;\n");
     // ✅ Existing cross-model imports ke BAAD yeh add karo
-    output.push_str("use rustorm::{\n");
+    output.push_str("use zyvor::{\n");
     output.push_str("    entity::{Column, Entity, RelationKey");
 
     // Check which relation loaders are needed
@@ -223,7 +223,7 @@ fn generate_model_entity(
     let model_struct = format!("{}Model", model.name);
 
     output.push_str(
-        "#[derive(Debug, rustorm::serde::Serialize, rustorm::serde::Deserialize, sqlx::FromRow)]\n",
+        "#[derive(Debug, zyvor::serde::Serialize, zyvor::serde::Deserialize, sqlx::FromRow)]\n",
     );
     output.push_str(&format!("pub struct {model_struct} {{\n"));
 
@@ -407,7 +407,7 @@ fn generate_model_entity(
 
 fn generate_create_struct(model: &Model, output: &mut String) {
     output.push_str(&format!(
-        "#[derive(Debug, rustorm::serde::Serialize, rustorm::serde::Deserialize)]\npub struct {}Create {{\n",
+        "#[derive(Debug, zyvor::serde::Serialize, zyvor::serde::Deserialize)]\npub struct {}Create {{\n",
         model.name
     ));
 
@@ -450,7 +450,7 @@ fn generate_create_struct(model: &Model, output: &mut String) {
 }
 fn generate_insert_data(model: &Model, output: &mut String) {
     output.push_str(&format!(
-        "impl rustorm::executor::InsertData<{}> for {}Create {{\n",
+        "impl zyvor::executor::InsertData<{}> for {}Create {{\n",
         model.name, model.name
     ));
 
@@ -470,7 +470,7 @@ fn generate_insert_data(model: &Model, output: &mut String) {
     output.push_str("]\n");
     output.push_str("    }\n\n");
 
-    output.push_str("    fn values(&self) -> Vec<rustorm::value::BindValue> {\n");
+    output.push_str("    fn values(&self) -> Vec<zyvor::value::BindValue> {\n");
     output.push_str("        vec![\n");
 
     for field in &fields {
@@ -529,7 +529,7 @@ fn generate_bind_value(field: &crate::ast::Field, output: &mut String) {
         generate_non_null_bind_value(field, "value", output);
         output.push_str(",\n");
 
-        output.push_str("                None => rustorm::value::BindValue::Null,\n");
+        output.push_str("                None => zyvor::value::BindValue::Null,\n");
 
         output.push_str("            }");
     } else {
@@ -539,25 +539,25 @@ fn generate_bind_value(field: &crate::ast::Field, output: &mut String) {
 fn generate_non_null_bind_value(field: &crate::ast::Field, value: &str, output: &mut String) {
     let bind_value = match field.field_type {
         FieldType::Int => {
-            format!("rustorm::value::BindValue::I64(i64::from(*({value})))")
+            format!("zyvor::value::BindValue::I64(i64::from(*({value})))")
         }
         FieldType::String => {
-            format!("rustorm::value::BindValue::String(({value}).clone())")
+            format!("zyvor::value::BindValue::String(({value}).clone())")
         }
         FieldType::Boolean => {
-            format!("rustorm::value::BindValue::Boolean(*({value}))")
+            format!("zyvor::value::BindValue::Boolean(*({value}))")
         }
         FieldType::Float => {
-            format!("rustorm::value::BindValue::F64(*({value}))")
+            format!("zyvor::value::BindValue::F64(*({value}))")
         }
         FieldType::DateTime => {
-            format!("rustorm::value::BindValue::DateTime(({value}).into_inner())")
+            format!("zyvor::value::BindValue::DateTime(({value}).into_inner())")
         }
         FieldType::Decimal => {
-            format!("rustorm::value::BindValue::Decimal(({value}).into_inner())")
+            format!("zyvor::value::BindValue::Decimal(({value}).into_inner())")
         }
         FieldType::Json => {
-            format!("rustorm::value::BindValue::Json(({value}).into_inner())")
+            format!("zyvor::value::BindValue::Json(({value}).into_inner())")
         }
         FieldType::Model(_) => unreachable!("model fields are excluded"),
     };
@@ -860,9 +860,9 @@ fn rust_type(field_type: &FieldType, nullable: bool, is_array: bool) -> String {
         FieldType::String => "String".to_string(),
         FieldType::Boolean => "bool".to_string(),
         FieldType::Float => "f64".to_string(),
-        FieldType::DateTime => "rustorm::DateTime".to_string(),
-        FieldType::Decimal => "rustorm::Decimal".to_string(),
-        FieldType::Json => "rustorm::JsonValue".to_string(),
+        FieldType::DateTime => "zyvor::DateTime".to_string(),
+        FieldType::Decimal => "zyvor::Decimal".to_string(),
+        FieldType::Json => "zyvor::JsonValue".to_string(),
         FieldType::Model(name) => format!("{name}Model"),
     };
 
@@ -926,7 +926,7 @@ pub fn generate_modular(schema: &Schema) -> Result<HashMap<String, String>, Gene
         // ✅ Naya — Entity import add karo
         let mut model_types = String::new();
         model_types.push_str("use serde::{Serialize, Deserialize};\n");
-        model_types.push_str("use rustorm::value::BindValue;\n");
+        model_types.push_str("use zyvor::value::BindValue;\n");
         model_types.push_str(&format!("use super::{};\n\n", model.name));
         generate_create_struct(model, &mut model_types);
         generate_insert_data(model, &mut model_types);
@@ -1093,9 +1093,9 @@ mod tests {
         assert!(example_mod.contains("pub name: String"));
         assert!(example_mod.contains("pub active: bool"));
         assert!(example_mod.contains("pub score: f64"));
-        assert!(example_mod.contains("pub created_at: rustorm::DateTime"));
-        assert!(example_mod.contains("pub price: rustorm::Decimal"));
-        assert!(example_mod.contains("pub metadata: rustorm::JsonValue"));
+        assert!(example_mod.contains("pub created_at: zyvor::DateTime"));
+        assert!(example_mod.contains("pub price: zyvor::Decimal"));
+        assert!(example_mod.contains("pub metadata: zyvor::JsonValue"));
     }
 
     #[test]
@@ -1710,15 +1710,15 @@ mod tests {
         let user_types = files
             .get("user/types.rs")
             .expect("user/types.rs should exist");
-        assert!(user_types.contains("impl rustorm::executor::InsertData<User> for UserCreate"));
+        assert!(user_types.contains("impl zyvor::executor::InsertData<User> for UserCreate"));
         assert!(user_types.contains("&[\"name\", \"age\", \"email\", \"active\", \"score\"]"));
-        assert!(user_types.contains("rustorm::value::BindValue::String((&self.name).clone())"));
-        assert!(user_types.contains("rustorm::value::BindValue::I64(i64::from(*(&self.age)))"));
-        assert!(user_types.contains("rustorm::value::BindValue::Null"));
-        assert!(user_types.contains("rustorm::value::BindValue::Boolean(*(&self.active))"));
-        assert!(user_types.contains("rustorm::value::BindValue::F64(*(&self.score))"));
+        assert!(user_types.contains("zyvor::value::BindValue::String((&self.name).clone())"));
+        assert!(user_types.contains("zyvor::value::BindValue::I64(i64::from(*(&self.age)))"));
+        assert!(user_types.contains("zyvor::value::BindValue::Null"));
+        assert!(user_types.contains("zyvor::value::BindValue::Boolean(*(&self.active))"));
+        assert!(user_types.contains("zyvor::value::BindValue::F64(*(&self.score))"));
         let insert_start = user_types
-            .find("impl rustorm::executor::InsertData<User> for UserCreate")
+            .find("impl zyvor::executor::InsertData<User> for UserCreate")
             .expect("InsertData should exist");
         let insert_end = user_types[insert_start..]
             .find("\n}\n")
@@ -1820,10 +1820,10 @@ mod tests {
         assert!(user_types.contains("pub age: Option<i32>,"));
         assert!(user_types.contains("pub email: Option<Option<String>>,"));
         assert!(user_types.contains("pub active: Option<bool>,"));
-        assert!(user_types.contains("impl rustorm::executor::UpdateData<User> for UserUpdate"));
+        assert!(user_types.contains("impl zyvor::executor::UpdateData<User> for UserUpdate"));
         assert!(user_types.contains("if self.name.is_some()"));
         assert!(user_types.contains("if self.email.is_some()"));
-        assert!(user_types.contains("rustorm::value::BindValue::Null"));
+        assert!(user_types.contains("zyvor::value::BindValue::Null"));
     }
     #[test]
     fn generates_snake_case_relation_loader_for_camel_case_field() {
