@@ -1,11 +1,13 @@
-
 [package]
-name = "RustORM-CLI"
+name = "zyvor-cli"
 version = "0.1.0"
 edition = "2024"
+description = "CLI for Zyvor — schema-driven ORM code generator"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/FakhirIsrar/zyvor-cli"
 
 [[bin]]
-name = "rustorm"
+name = "zyvor"
 path = "src/main.rs"
 
 [dependencies]
