@@ -115,7 +115,7 @@ fn run() -> CliResult<()> {
         }
         Some("dev") => {
             let schema_path = Path::new(".rustorm/schema.rustorm");
-            let entities_output = Path::new(".rustorm/generated/entities.rs");
+            let entities_output = Path::new(".rustorm/generated");
             let migrations_dir = Path::new(".rustorm/migrations");
             let snapshot_path = Path::new(".rustorm/migrations/snapshot.json");
 
@@ -405,8 +405,9 @@ fn run() -> CliResult<()> {
         }
         "generate" => {
             let output_path = "generated/entities.rs";
-
-            generator::write_entities(&schema, output_path)
+            let rustorm_dir = Path::new(".rustorm");
+            let entities_output = rustorm_dir.join("generated");
+            generator::write_modular_entities(&schema, &entities_output)
                 .map_err(|e| format!("Failed to write generated entities: {e}"))?;
 
             println!("Schema is valid: {schema_path}");
@@ -458,13 +459,13 @@ fn run_generation(
     }
 
     // Generate entities
-    fs::create_dir_all(entities_output.parent().unwrap())
+    fs::create_dir_all(entities_output)
         .map_err(|e| format!("Failed to create generated dir: {e}"))?;
 
-    generator::write_entities(&schema, entities_output)
+    generator::write_modular_entities(&schema, &entities_output)
         .map_err(|e| format!("Failed to generate entities: {e}"))?;
 
-    println!("  ✅ Generated: .rustorm/generated/entities.rs");
+    println!("  ✅ Generated: .rustorm/generated/ (modular)");
 
     // Generate migration
     fs::create_dir_all(migrations_dir)

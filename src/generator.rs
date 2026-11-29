@@ -1,78 +1,12 @@
 use crate::ast::{FieldAttribute, FieldType, Model, Schema};
 use crate::naming::{column_name, rust_identifier, table_name};
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum GenerateError {
     UnsupportedArrayField { model: String, field: String },
-}
-
-pub fn generate(schema: &Schema) -> Result<String, GenerateError> {
-    let relations = resolve_relations(schema);
-
-    let has_one_to_many = relations
-        .iter()
-        .any(|relation| matches!(relation.kind, RelationKind::OneToMany));
-
-    let has_many_to_one = relations
-        .iter()
-        .any(|relation| matches!(relation.kind, RelationKind::ManyToOne));
-
-    let has_one_to_one = relations
-        .iter()
-        .any(|relation| matches!(relation.kind, RelationKind::OneToOne));
-
-    let has_many_to_many = relations
-        .iter()
-        .any(|relation| matches!(relation.kind, RelationKind::ManyToMany));
-
-    let mut output = String::new();
-
-    // // ✅ Changed: serde via rustorm re-export
-    // output.push_str("use rustorm::serde::{Serialize, Deserialize};\n");
-    output.push_str("use rustorm::{\n    entity::{Column, Entity, RelationKey");
-
-    if has_one_to_many || has_many_to_many {
-        output.push_str(", RelationLoader");
-    }
-
-    if has_many_to_one || has_one_to_one {
-        output.push_str(", SingleRelationLoader");
-    }
-
-    output.push_str("},\n    field::Field,\n");
-
-    if has_one_to_many || has_many_to_one || has_one_to_one || has_many_to_many {
-        output.push_str("    query::relation::{Relation");
-
-        if has_many_to_many {
-            output.push_str(", ManyToMany");
-        }
-
-        if has_many_to_one {
-            output.push_str(", ManyToOne");
-        }
-
-        if has_one_to_one {
-            output.push_str(", OneToOne");
-        }
-
-        output.push_str("},\n");
-    }
-
-    output.push_str("};\n");
-
-    if has_many_to_one || has_one_to_one || has_many_to_many {
-        output.push_str("use std::sync::Arc;\n");
-    }
-
-    output.push('\n');
-
-    for model in &schema.models {
-        generate_model(model, &relations, &mut output)?;
-    }
-
-    Ok(output)
 }
 
 fn validate_model_crud_support(model: &Model) -> Result<(), GenerateError> {
@@ -212,11 +146,80 @@ fn is_back_reference(
     })
 }
 
-fn generate_model(
+fn generate_model_entity(
     model: &Model,
     relations: &[ResolvedRelation],
     output: &mut String,
 ) -> Result<(), GenerateError> {
+    // ✅ NEW: Per-file imports for modular generation
+    output.push_str("use std::sync::Arc;\n");
+    // ✅ Existing cross-model imports ke BAAD yeh add karo
+    output.push_str("use rustorm::{\n");
+    output.push_str("    entity::{Column, Entity, RelationKey");
+
+    // Check which relation loaders are needed
+    let has_one_to_many = relations
+        .iter()
+        .any(|r| r.source_model == model.name && matches!(r.kind, RelationKind::OneToMany));
+    let has_many_to_many = relations
+        .iter()
+        .any(|r| r.source_model == model.name && matches!(r.kind, RelationKind::ManyToMany));
+    let has_many_to_one = relations
+        .iter()
+        .any(|r| r.source_model == model.name && matches!(r.kind, RelationKind::ManyToOne));
+    let has_one_to_one = relations
+        .iter()
+        .any(|r| r.source_model == model.name && matches!(r.kind, RelationKind::OneToOne));
+
+    if has_one_to_many || has_many_to_many {
+        output.push_str(", RelationLoader");
+    }
+    if has_many_to_one || has_one_to_one {
+        output.push_str(", SingleRelationLoader");
+    }
+
+    output.push_str("},\n");
+    output.push_str("    field::Field,\n");
+
+    if has_many_to_one || has_one_to_one || has_many_to_many || has_one_to_many {
+        output.push_str("    query::relation::{Relation");
+        if has_many_to_many {
+            output.push_str(", ManyToMany");
+        }
+        if has_many_to_one {
+            output.push_str(", ManyToOne");
+        }
+        if has_one_to_one {
+            output.push_str(", OneToOne");
+        }
+        output.push_str("},\n");
+    }
+
+    output.push_str("};\n\n");
+
+    // ✅ NEW: Import sibling models for cross-references
+    // Collect all related model names
+    let mut related_models: Vec<&str> = relations
+        .iter()
+        .filter(|r| r.source_model == model.name)
+        .map(|r| r.target_model.as_str())
+        .collect();
+    related_models.sort();
+    related_models.dedup();
+
+    for related in &related_models {
+        let module_name = to_snake_case(related);
+        output.push_str(&format!("use super::{}::{}Model;\n", module_name, related));
+        output.push_str(&format!("use super::{}::{};\n", module_name, related));
+    }
+
+    // ✅ ADD THIS — Import own types from types.rs
+    let self_module = to_snake_case(&model.name);
+    output.push_str(&format!("use super::{}::types::*;\n", self_module));
+
+    if !related_models.is_empty() {
+        output.push('\n');
+    }
     let model_struct = format!("{}Model", model.name);
 
     output.push_str(
@@ -267,11 +270,6 @@ fn generate_model(
 
     output.push_str(&format!("pub struct {};\n\n", model.name));
     validate_model_crud_support(model)?;
-
-    generate_create_struct(model, output);
-    generate_insert_data(model, output);
-    generate_update_struct(model, output);
-    generate_update_data(model, output);
 
     output.push_str(&format!("impl Entity for {} {{\n", model.name));
     output.push_str(&format!("    type Model = {model_struct};\n"));
@@ -884,16 +882,100 @@ fn field_identifier(field: &crate::ast::Field) -> String {
     rust_identifier(&field.name)
 }
 
-pub fn write_entities<P: AsRef<Path>>(schema: &Schema, output_path: P) -> Result<(), String> {
-    let generated = generate(schema).map_err(|error| format!("generation failed: {error:?}"))?;
+/// Generate modular entity files (per-model folders)
+pub fn generate_modular(schema: &Schema) -> Result<HashMap<String, String>, GenerateError> {
+    let relations = resolve_relations(schema);
+    let mut files: HashMap<String, String> = HashMap::new();
 
-    if let Some(parent) = output_path.as_ref().parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("failed to create output directory: {error}"))?;
+    // 1. Generate top-level mod.rs
+    let mut mod_rs = String::from("// Auto-generated by Zyvor CLI — DO NOT EDIT\n\n");
+
+    for model in &schema.models {
+        let module_name = to_snake_case(&model.name);
+        mod_rs.push_str(&format!("pub mod {};\n", module_name));
     }
 
-    fs::write(output_path, generated)
-        .map_err(|error| format!("failed to write generated entities: {error}"))
+    mod_rs.push_str("\n// Convenience re-exports\n");
+    for model in &schema.models {
+        let module_name = to_snake_case(&model.name);
+        let struct_name = &model.name;
+        // ✅ Naya — Entity + Model from mod.rs, Types from types.rs
+        mod_rs.push_str(&format!(
+            "pub use {}::{{{}, {}Model}};\n",
+            module_name, struct_name, struct_name
+        ));
+        mod_rs.push_str(&format!(
+            "pub use {}::types::{{{}Create, {}Update}};\n",
+            module_name, struct_name, struct_name
+        ));
+    }
+
+    files.insert("mod.rs".to_string(), mod_rs);
+
+    // 2. Generate per-model files
+    for model in &schema.models {
+        let module_name = to_snake_case(&model.name);
+
+        // ✅ FIX 1: Pass &relations instead of schema
+        // ✅ Naya — types module declare karo
+        let mut model_mod = String::from("pub mod types;\n\n");
+        generate_model_entity(model, &relations, &mut model_mod)?;
+        files.insert(format!("{}/mod.rs", module_name), model_mod);
+
+        // Generate types.rs for this model
+        // ✅ Naya — Entity import add karo
+        let mut model_types = String::new();
+        model_types.push_str("use serde::{Serialize, Deserialize};\n");
+        model_types.push_str("use rustorm::value::BindValue;\n");
+        model_types.push_str(&format!("use super::{};\n\n", model.name));
+        generate_create_struct(model, &mut model_types);
+        generate_insert_data(model, &mut model_types);
+        generate_update_struct(model, &mut model_types);
+        generate_update_data(model, &mut model_types);
+        files.insert(format!("{}/types.rs", module_name), model_types);
+    }
+
+    Ok(files)
+}
+
+/// Write modular entities to disk
+pub fn write_modular_entities<P: AsRef<Path>>(
+    schema: &Schema,
+    output_dir: P,
+) -> Result<(), String> {
+    let files = generate_modular(schema).map_err(|e| format!("{:?}", e))?;
+    let base = output_dir.as_ref();
+
+    // Clean old generated files
+    if base.exists() {
+        fs::remove_dir_all(base).map_err(|e| format!("Failed to clean output dir: {}", e))?;
+    }
+
+    // ✅ FIX 2: Use &files instead of files (avoid move)
+    for (path, content) in &files {
+        let full_path = base.join(path);
+        if let Some(parent) = full_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create dir {:?}: {}", parent, e))?;
+        }
+        fs::write(&full_path, content)
+            .map_err(|e| format!("Failed to write {:?}: {}", full_path, e))?;
+    }
+
+    println!("✅ Generated {} modular files in {:?}", files.len(), base);
+    Ok(())
+}
+
+/// Helper: Convert PascalCase to snake_case
+fn to_snake_case(s: &str) -> String {
+    let mut result = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            result.push('_');
+        }
+        result.push(c.to_lowercase().next().unwrap());
+    }
+    result
 }
 
 #[cfg(test)]
@@ -929,16 +1011,17 @@ mod tests {
             }],
         };
 
-        let generated = generate(&schema).unwrap();
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
 
-        assert!(generated.contains("pub struct UserModel"));
-        assert!(generated.contains("pub id: i32"));
-        assert!(generated.contains("pub name: String"));
-        assert!(generated.contains("pub struct User;"));
-        assert!(generated.contains("impl Entity for User"));
-        assert!(generated.contains("const TABLE: &'static str = \"users\""));
-        assert!(generated.contains("Field<Self, i32>"));
-        assert!(generated.contains("Field<Self, String>"));
+        assert!(user_mod.contains("pub struct UserModel"));
+        assert!(user_mod.contains("pub id: i32"));
+        assert!(user_mod.contains("pub name: String"));
+        assert!(user_mod.contains("pub struct User;"));
+        assert!(user_mod.contains("impl Entity for User"));
+        assert!(user_mod.contains("const TABLE: &'static str = \"users\""));
+        assert!(user_mod.contains("Field<Self, i32>"));
+        assert!(user_mod.contains("Field<Self, String>"));
     }
 
     #[test]
@@ -1001,16 +1084,18 @@ mod tests {
             }],
         };
 
-        let generated = generate(&schema).unwrap();
+        let files = generate_modular(&schema).unwrap();
+        let example_mod = files
+            .get("example/mod.rs")
+            .expect("example/mod.rs should exist");
 
-        assert!(generated.contains("pub id: i32"));
-        assert!(generated.contains("pub name: String"));
-        assert!(generated.contains("pub active: bool"));
-        assert!(generated.contains("pub score: f64"));
-        // ✅ Updated: wrapper types instead of direct crate types
-        assert!(generated.contains("pub created_at: rustorm::DateTime"));
-        assert!(generated.contains("pub price: rustorm::Decimal"));
-        assert!(generated.contains("pub metadata: rustorm::JsonValue"));
+        assert!(example_mod.contains("pub id: i32"));
+        assert!(example_mod.contains("pub name: String"));
+        assert!(example_mod.contains("pub active: bool"));
+        assert!(example_mod.contains("pub score: f64"));
+        assert!(example_mod.contains("pub created_at: rustorm::DateTime"));
+        assert!(example_mod.contains("pub price: rustorm::Decimal"));
+        assert!(example_mod.contains("pub metadata: rustorm::JsonValue"));
     }
 
     #[test]
@@ -1059,12 +1144,12 @@ mod tests {
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("pub name: Option<String>"));
-        assert!(generated.contains("pub age: Option<i32>"));
-        assert!(generated.contains("pub active: Option<bool>"));
-        assert!(generated.contains("pub score: Option<f64>"));
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
+        assert!(user_mod.contains("pub name: Option<String>"));
+        assert!(user_mod.contains("pub age: Option<i32>"));
+        assert!(user_mod.contains("pub active: Option<bool>"));
+        assert!(user_mod.contains("pub score: Option<f64>"));
     }
 
     #[test]
@@ -1103,11 +1188,12 @@ mod tests {
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("users_table"));
-        assert!(generated.contains("Column::new(\"first_name\")"));
-        assert!(generated.contains("Field::new(\"first_name\")"));
+        // ✅ Naya
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
+        assert!(user_mod.contains("users_table"));
+        assert!(user_mod.contains("Column::new(\"first_name\")"));
+        assert!(user_mod.contains("Field::new(\"first_name\")"));
     }
 
     #[test]
@@ -1265,27 +1351,24 @@ mod tests {
             ],
         };
 
-        let generated = generate(&schema).unwrap();
+        // ✅ Naya
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
+        let post_mod = files.get("post/mod.rs").expect("post/mod.rs should exist");
 
         // User.posts
-        assert!(generated.contains("pub posts: Vec<PostModel>"));
-
-        assert!(generated.contains("impl RelationLoader<PostModel> for UserModel"));
-
-        assert!(generated.contains("self.posts = related;"));
-
-        assert!(generated.contains(
+        assert!(user_mod.contains("pub posts: Vec<PostModel>"));
+        assert!(user_mod.contains("impl RelationLoader<PostModel> for UserModel"));
+        assert!(user_mod.contains("self.posts = related;"));
+        assert!(user_mod.contains(
             "pub const posts: Relation<Self, Post> = Relation::new(Self::id, Post::user_id);"
         ));
 
         // Post.user
-        assert!(generated.contains("pub user: Option<Arc<UserModel>>"));
-
-        assert!(generated.contains("impl SingleRelationLoader<Arc<UserModel>> for PostModel"));
-
-        assert!(generated.contains("self.user = related;"));
-
-        assert!(generated.contains(
+        assert!(post_mod.contains("pub user: Option<Arc<UserModel>>"));
+        assert!(post_mod.contains("impl SingleRelationLoader<Arc<UserModel>> for PostModel"));
+        assert!(post_mod.contains("self.user = related;"));
+        assert!(post_mod.contains(
     "pub const user: Relation<Self, User, ManyToOne> = Relation::new(Self::user_id, User::id);"
 ));
     }
@@ -1314,13 +1397,13 @@ mod tests {
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("impl RelationKey for PostModel"));
-        assert!(generated.contains("fn relation_key(&self, column: Column) -> Option<i64>"));
-        assert!(generated.contains(r#""id" => Some(self.id as i64)"#));
-        assert!(generated.contains(r#""user_id" => Some(self.user_id as i64)"#));
-        assert!(generated.contains("_ => None"));
+        let files = generate_modular(&schema).unwrap();
+        let post_mod = files.get("post/mod.rs").expect("post/mod.rs should exist");
+        assert!(post_mod.contains("impl RelationKey for PostModel"));
+        assert!(post_mod.contains("fn relation_key(&self, column: Column) -> Option<i64>"));
+        assert!(post_mod.contains(r#""id" => Some(self.id as i64)"#));
+        assert!(post_mod.contains(r#""user_id" => Some(self.user_id as i64)"#));
+        assert!(post_mod.contains("_ => None"));
     }
     #[test]
     fn generates_one_to_one_relation() {
@@ -1386,15 +1469,15 @@ mod tests {
             ],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("pub profile: Option<Arc<ProfileModel>>"));
-        assert!(generated.contains(
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
+        assert!(user_mod.contains("pub profile: Option<Arc<ProfileModel>>"));
+        assert!(user_mod.contains(
             "pub const profile: Relation<Self, Profile, OneToOne> = \
-Relation::new(Self::id, Profile::user_id);"
+                Relation::new(Self::id, Profile::user_id);"
         ));
-        assert!(generated.contains("impl SingleRelationLoader<Arc<ProfileModel>> for UserModel"));
-        assert!(generated.contains("self.profile = related;"));
+        assert!(user_mod.contains("impl SingleRelationLoader<Arc<ProfileModel>> for UserModel"));
+        assert!(user_mod.contains("self.profile = related;"));
     }
     #[test]
     fn resolves_many_to_many_relation() {
@@ -1505,23 +1588,18 @@ Relation::new(Self::id, Profile::user_id);"
             ],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("pub roles: Vec<Arc<RoleModel>>"));
-
-        assert!(generated.contains("impl RelationLoader<Arc<RoleModel>> for UserModel"));
-
-        assert!(generated.contains("self.roles = related;"));
-
-        assert!(generated.contains("pub const roles: Relation<Self, Role, ManyToMany> ="));
-
-        assert!(generated.contains("Relation::<Self, Role, ManyToMany>::many_to_many("));
-
-        assert!(generated.contains("Self::id"));
-        assert!(generated.contains("Role::id"));
-        assert!(generated.contains("\"user_roles\""));
-        assert!(generated.contains("Column::new(\"user_id\")"));
-        assert!(generated.contains("Column::new(\"role_id\")"));
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
+        assert!(user_mod.contains("pub roles: Vec<Arc<RoleModel>>"));
+        assert!(user_mod.contains("impl RelationLoader<Arc<RoleModel>> for UserModel"));
+        assert!(user_mod.contains("self.roles = related;"));
+        assert!(user_mod.contains("pub const roles: Relation<Self, Role, ManyToMany> ="));
+        assert!(user_mod.contains("Relation::<Self, Role, ManyToMany>::many_to_many("));
+        assert!(user_mod.contains("Self::id"));
+        assert!(user_mod.contains("Role::id"));
+        assert!(user_mod.contains("\"user_roles\""));
+        assert!(user_mod.contains("Column::new(\"user_id\")"));
+        assert!(user_mod.contains("Column::new(\"role_id\")"));
     }
     #[test]
     fn generates_create_struct() {
@@ -1558,21 +1636,19 @@ Relation::new(Self::id, Profile::user_id);"
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("pub struct UserCreate {"));
-
-        let create_start = generated
+        let files = generate_modular(&schema).unwrap();
+        let user_types = files
+            .get("user/types.rs")
+            .expect("user/types.rs should exist");
+        assert!(user_types.contains("pub struct UserCreate {"));
+        let create_start = user_types
             .find("pub struct UserCreate")
             .expect("UserCreate should be generated");
-
-        let create_end = generated[create_start..]
+        let create_end = user_types[create_start..]
             .find("\n}\n")
             .map(|offset| create_start + offset + 3)
             .expect("UserCreate should close");
-
-        let create_section = &generated[create_start..create_end];
-
+        let create_section = &user_types[create_start..create_end];
         assert!(create_section.contains("pub name: String,"));
         assert!(create_section.contains("pub email: Option<String>,"));
         assert!(!create_section.contains("pub id: i32"));
@@ -1630,37 +1706,28 @@ Relation::new(Self::id, Profile::user_id);"
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("impl rustorm::executor::InsertData<User> for UserCreate"));
-
-        assert!(generated.contains("&[\"name\", \"age\", \"email\", \"active\", \"score\"]"));
-
-        assert!(generated.contains("rustorm::value::BindValue::String((&self.name).clone())"));
-
-        assert!(generated.contains("rustorm::value::BindValue::I64(i64::from(*(&self.age)))"));
-
-        assert!(generated.contains("rustorm::value::BindValue::Null"));
-
-        assert!(generated.contains("rustorm::value::BindValue::Boolean(*(&self.active))"));
-
-        assert!(generated.contains("rustorm::value::BindValue::F64(*(&self.score))"));
-
-        let insert_start = generated
+        let files = generate_modular(&schema).unwrap();
+        let user_types = files
+            .get("user/types.rs")
+            .expect("user/types.rs should exist");
+        assert!(user_types.contains("impl rustorm::executor::InsertData<User> for UserCreate"));
+        assert!(user_types.contains("&[\"name\", \"age\", \"email\", \"active\", \"score\"]"));
+        assert!(user_types.contains("rustorm::value::BindValue::String((&self.name).clone())"));
+        assert!(user_types.contains("rustorm::value::BindValue::I64(i64::from(*(&self.age)))"));
+        assert!(user_types.contains("rustorm::value::BindValue::Null"));
+        assert!(user_types.contains("rustorm::value::BindValue::Boolean(*(&self.active))"));
+        assert!(user_types.contains("rustorm::value::BindValue::F64(*(&self.score))"));
+        let insert_start = user_types
             .find("impl rustorm::executor::InsertData<User> for UserCreate")
-            .expect("InsertData implementation should be generated");
-
-        let insert_end = generated[insert_start..]
+            .expect("InsertData should exist");
+        let insert_end = user_types[insert_start..]
             .find("\n}\n")
             .map(|offset| insert_start + offset + 3)
-            .expect("InsertData implementation should close");
-
-        let insert_section = &generated[insert_start..insert_end];
-
+            .expect("InsertData should close");
+        let insert_section = &user_types[insert_start..insert_end];
         assert!(insert_section.contains("&[\"name\", \"age\", \"email\", \"active\", \"score\"]"));
-
         assert!(!insert_section.contains("&[\"id\""));
-        println!("{generated}");
+        println!("{user_types}");
     }
     #[test]
     fn rejects_scalar_array_fields_for_crud_generation() {
@@ -1687,7 +1754,7 @@ Relation::new(Self::id, Profile::user_id);"
             }],
         };
 
-        let result = generate(&schema);
+        let result = generate_modular(&schema);
 
         assert_eq!(
             result,
@@ -1743,25 +1810,20 @@ Relation::new(Self::id, Profile::user_id);"
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-        println!("{generated}");
-        assert!(generated.contains("pub struct UserUpdate {"));
-
-        assert!(generated.contains("pub name: Option<String>,"));
-
-        assert!(generated.contains("pub age: Option<i32>,"));
-
-        assert!(generated.contains("pub email: Option<Option<String>>,"));
-
-        assert!(generated.contains("pub active: Option<bool>,"));
-
-        assert!(generated.contains("impl rustorm::executor::UpdateData<User> for UserUpdate"));
-
-        assert!(generated.contains("if self.name.is_some()"));
-
-        assert!(generated.contains("if self.email.is_some()"));
-
-        assert!(generated.contains("rustorm::value::BindValue::Null"));
+        let files = generate_modular(&schema).unwrap();
+        let user_types = files
+            .get("user/types.rs")
+            .expect("user/types.rs should exist");
+        println!("{user_types}");
+        assert!(user_types.contains("pub struct UserUpdate {"));
+        assert!(user_types.contains("pub name: Option<String>,"));
+        assert!(user_types.contains("pub age: Option<i32>,"));
+        assert!(user_types.contains("pub email: Option<Option<String>>,"));
+        assert!(user_types.contains("pub active: Option<bool>,"));
+        assert!(user_types.contains("impl rustorm::executor::UpdateData<User> for UserUpdate"));
+        assert!(user_types.contains("if self.name.is_some()"));
+        assert!(user_types.contains("if self.email.is_some()"));
+        assert!(user_types.contains("rustorm::value::BindValue::Null"));
     }
     #[test]
     fn generates_snake_case_relation_loader_for_camel_case_field() {
@@ -1825,11 +1887,11 @@ Relation::new(Self::id, Profile::user_id);"
             ],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        assert!(generated.contains("pub user_posts: Vec<PostModel>"));
-        assert!(generated.contains("self.user_posts = related;"));
-        assert!(!generated.contains("self.userPosts = related;"));
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
+        assert!(user_mod.contains("pub user_posts: Vec<PostModel>"));
+        assert!(user_mod.contains("self.user_posts = related;"));
+        assert!(!user_mod.contains("self.userPosts = related;"));
     }
     #[test]
     fn generates_sqlx_rename_for_mapped_columns() {
@@ -1863,15 +1925,12 @@ Relation::new(Self::id, Profile::user_id);"
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        // bio field should have #[sqlx(rename = "user_bio")]
-        assert!(generated.contains("#[sqlx(rename = \"user_bio\")]"));
-        assert!(generated.contains("pub bio: Option<String>"));
-
-        // name field should NOT have sqlx(rename) — names match
-        let name_idx = generated.find("pub name: String").unwrap();
-        let before_name = &generated[..name_idx];
+        let files = generate_modular(&schema).unwrap();
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
+        assert!(user_mod.contains("#[sqlx(rename = \"user_bio\")]"));
+        assert!(user_mod.contains("pub bio: Option<String>"));
+        let name_idx = user_mod.find("pub name: String").unwrap();
+        let before_name = &user_mod[..name_idx];
         let last_lines = &before_name[before_name.rfind('\n').unwrap_or(0)..];
         assert!(!last_lines.contains("sqlx(rename"));
     }
@@ -1937,11 +1996,14 @@ Relation::new(Self::id, Profile::user_id);"
             ],
         };
 
-        let generated = generate(&schema).unwrap();
+        // ✅ Naya
+        let files = generate_modular(&schema).unwrap();
+        let post_mod = files.get("post/mod.rs").expect("post/mod.rs should exist");
+        let user_mod = files.get("user/mod.rs").expect("user/mod.rs should exist");
 
-        // Post.user is a back-reference → should have #[serde(skip)]
-        let user_field_idx = generated.find("pub user: Option<Arc<UserModel>>").unwrap();
-        let before_user = &generated[..user_field_idx];
+        // Post.user is back-reference → should have #[serde(skip)]
+        let user_field_idx = post_mod.find("pub user: Option<Arc<UserModel>>").unwrap();
+        let before_user = &post_mod[..user_field_idx];
         let lines_before: Vec<&str> = before_user.lines().rev().take(3).collect();
         let context = lines_before.join("\n");
         assert!(
@@ -1949,9 +2011,9 @@ Relation::new(Self::id, Profile::user_id);"
             "Back-reference Post.user should have #[serde(skip)]. Context: {context}"
         );
 
-        // User.posts is a forward relation → should NOT have #[serde(skip)]
-        let posts_field_idx = generated.find("pub posts: Vec<PostModel>").unwrap();
-        let before_posts = &generated[..posts_field_idx];
+        // User.posts is forward relation → should NOT have #[serde(skip)]
+        let posts_field_idx = user_mod.find("pub posts: Vec<PostModel>").unwrap();
+        let before_posts = &user_mod[..posts_field_idx];
         let lines_before_posts: Vec<&str> = before_posts.lines().rev().take(3).collect();
         let context_posts = lines_before_posts.join("\n");
         assert!(
@@ -1994,13 +2056,13 @@ Relation::new(Self::id, Profile::user_id);"
             }],
         };
 
-        let generated = generate(&schema).unwrap();
-
-        // Find UserCreate struct section
-        let create_start = generated.find("pub struct UserCreate").unwrap();
-        let create_end = generated[create_start..].find("\n}\n").unwrap() + create_start + 3;
-        let create_section = &generated[create_start..create_end];
-
+        let files = generate_modular(&schema).unwrap();
+        let user_types = files
+            .get("user/types.rs")
+            .expect("user/types.rs should exist");
+        let create_start = user_types.find("pub struct UserCreate").unwrap();
+        let create_end = user_types[create_start..].find("\n}\n").unwrap() + create_start + 3;
+        let create_section = &user_types[create_start..create_end];
         assert!(create_section.contains("pub name: String"));
         assert!(
             !create_section.contains("created_at"),
