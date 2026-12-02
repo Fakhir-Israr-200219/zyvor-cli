@@ -61,7 +61,9 @@ fn run() -> CliResult<()> {
             validate_argument_count(&args, 1, 2, "validate [SCHEMA]")?;
             (
                 "validate",
-                args.get(1).map(String::as_str).unwrap_or("rust.schema"),
+                args.get(1)
+                    .map(String::as_str)
+                    .unwrap_or(".zyvor/schema.zyvor"),
                 None::<&str>,
             )
         }
@@ -166,7 +168,9 @@ fn run() -> CliResult<()> {
             validate_argument_count(&args, 1, 2, "generate [SCHEMA]")?;
             (
                 "generate",
-                args.get(1).map(String::as_str).unwrap_or("rust.schema"),
+                args.get(1)
+                    .map(String::as_str)
+                    .unwrap_or(".zyvor/schema.zyvor"),
                 None,
             )
         }
@@ -346,7 +350,7 @@ fn run() -> CliResult<()> {
                 .get(2)
                 .map(|s| s.as_str())
                 .filter(|s| !s.starts_with('-'))
-                .unwrap_or("migrations/0001_initial.sql");
+                .unwrap_or(".zyvor/migrations/0001_initial.sql");
 
             let source = fs::read_to_string(schema_path)
                 .map_err(|e| format!("Failed to read schema '{schema_path}': {e}"))?;
@@ -408,14 +412,13 @@ fn run() -> CliResult<()> {
             println!("Schema is valid: {schema_path}");
         }
         "generate" => {
-            let output_path = "generated/entities.rs";
             let zyvor_dir = Path::new(".zyvor");
             let entities_output = zyvor_dir.join("generated");
             generator::write_modular_entities(&schema, entities_output)
                 .map_err(|e| format!("Failed to write generated entities: {e}"))?;
 
             println!("Schema is valid: {schema_path}");
-            println!("Generated entities: {output_path}");
+            println!("Generated entities: .zyvor/generated/ (modular)");
         }
         _ => {
             return Err(CliError::ConfigError(format!(

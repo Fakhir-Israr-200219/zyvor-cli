@@ -1,10 +1,15 @@
 [package]
 name = "zyvor-cli"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "CLI for Zyvor — schema-driven ORM code generator"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/FakhirIsrar/zyvor-cli"
+repository = "https://github.com/Fakhir-Israr-200219/zyvor-cli"
+homepage = "https://fakhir-israr-200219.github.io/zyvor-doc/"
+documentation = "https://fakhir-israr-200219.github.io/zyvor-doc/"
+readme = "README.md"
+keywords = ["orm", "cli", "codegen", "migrations", "postgres"]
+categories = ["development-tools", "command-line-utilities"]
 
 [[bin]]
 name = "zyvor"
